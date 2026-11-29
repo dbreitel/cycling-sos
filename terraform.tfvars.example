@@ -1,0 +1,4 @@
+rider_name  = "Alex"
+alert_email = "partner@example.com"
+owner_email = "you@example.com"
+stickers    = ["helmet", "bike"]

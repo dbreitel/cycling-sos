@@ -1,0 +1,22 @@
+# Terraform: state holds contact details and sticker keys
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Build output and QR codes (QR images contain the secret URL)
+build/
+qr/
+
+# Python
+__pycache__/
+*.pyc
+
+.DS_Store

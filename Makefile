@@ -1,7 +1,10 @@
-.PHONY: test qr
+.PHONY: test e2e qr
 
 test:
 	python3 -m unittest -v test_handler
+
+e2e:
+	./e2e.sh
 
 qr:
 	@mkdir -p qr

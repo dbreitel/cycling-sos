@@ -83,8 +83,26 @@ State is local by default. To use S3 or HCP Terraform, add a `backend` or `cloud
 ## Tests
 
 ```sh
-make test
+make test   # unit tests, no AWS needed
+make e2e    # full stack on a local AWS Emulator
 ```
+
+### End-to-end test
+
+`make e2e` deploys a throwaway copy of the stack to [AWS Emulator](https://github.com/aws/aws-emulator), runs requests against the Function URL (bad key, page headers, payload validation, alerts, rate limit, log hygiene), then destroys it. It refuses to run unless the account is the emulator's `000000000000`, and it never touches your real state or `terraform.tfvars`.
+
+Start the emulator first. On macOS, build the image from the [user guide](https://docs.aws.amazon.com/emulator/latest/userguide/), then run:
+
+```sh
+mkdir -p ~/.aws/emulator/9297
+docker run -d --rm --name aws-emulator --cap-drop ALL --security-opt no-new-privileges --read-only \
+  -e EMULATOR_TELEMETRY=off -p 127.0.0.1:9297:9297 \
+  -v "$HOME/.aws/emulator/9297:/home/emulator/.aws/emulator/9297" aws-emulator
+make e2e
+docker stop aws-emulator
+```
+
+The emulator doesn't deliver email or enforce IAM, so test those once on real AWS.
 
 ## License
 

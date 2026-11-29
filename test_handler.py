@@ -15,15 +15,25 @@ class ConditionalFail(Exception):
     response = {"Error": {"Code": "ConditionalCheckFailedException"}}
 
 
+class PublishRejected(Exception):
+    response = {"ResponseMetadata": {"HTTPStatusCode": 403}}
+
+
 class FakeDdb:
     def __init__(self):
         self.counts = {}
 
     def update_item(self, Key, ExpressionAttributeValues, **_):
-        pk, limit = Key["pk"]["S"], int(ExpressionAttributeValues[":max"]["N"])
-        if self.counts.get(pk, 0) >= limit:
+        pk = Key["pk"]["S"]
+        count = self.counts.get(pk, 0)
+        if ":minus_one" in ExpressionAttributeValues:
+            if count < 1:
+                raise ConditionalFail()
+            self.counts[pk] = count - 1
+            return
+        if count >= int(ExpressionAttributeValues[":max"]["N"]):
             raise ConditionalFail()
-        self.counts[pk] = self.counts.get(pk, 0) + 1
+        self.counts[pk] = count + 1
 
 
 def event(method="POST", key="goodkey", body=None):
@@ -54,6 +64,7 @@ class HandlerTest(unittest.TestCase):
         self.assertIn("noindex", r["headers"]["X-Robots-Tag"])
         self.assertEqual(r["headers"]["Referrer-Policy"], "no-referrer")
         self.assertIn(handler.SCRIPT_HASH, r["headers"]["Content-Security-Policy"])
+        self.assertIn("Alert submitted.", r["body"])
 
     def test_invalid_payloads_rejected(self):
         for body in ({"lat": 91, "lon": 0, "accuracy": 1}, {"lat": "x"}, {"lat": 1}, ["a"], {"lat": "nan", "lon": 0, "accuracy": 1}):
@@ -104,8 +115,33 @@ class HandlerTest(unittest.TestCase):
         self.assertIn("apikey=secret", urlopen.call_args.args[0])
 
     def test_all_channels_fail_is_502(self):
+        handler.sns.publish.side_effect = PublishRejected()
+        response = handler.lambda_handler(event(body=LOC), None)
+        self.assertEqual(response["statusCode"], 502)
+        self.assertTrue(json.loads(response["body"])["retryable"])
+
+    @mock.patch.object(handler.time, "time", return_value=7200)
+    def test_failed_submissions_release_only_their_slot(self, _time):
+        handler.sns.publish.side_effect = [None, PublishRejected(), PublishRejected(), None]
+        responses = [handler.lambda_handler(event(body=LOC), None) for _ in range(5)]
+        self.assertEqual([response["statusCode"] for response in responses], [200, 502, 502, 200, 429])
+        self.assertIn("hourly alert limit", json.loads(responses[-1]["body"])["error"])
+        self.assertEqual(handler.sns.publish.call_count, 4)
+
+    @mock.patch.object(handler.time, "time", return_value=7200)
+    def test_uncertain_submission_keeps_its_slot(self, _time):
         handler.sns.publish.side_effect = RuntimeError("sns down")
+        response = handler.lambda_handler(event(body=LOC), None)
+        self.assertEqual(response["statusCode"], 502)
+        self.assertNotIn("retryable", json.loads(response["body"]))
+        self.assertEqual(handler.ddb.counts, {"2": 1})
+
+    def test_fail_open_does_not_release_an_unconfirmed_reservation(self):
+        handler.ddb = mock.Mock()
+        handler.ddb.update_item.side_effect = RuntimeError("dynamo down")
+        handler.sns.publish.side_effect = PublishRejected()
         self.assertEqual(handler.lambda_handler(event(body=LOC), None)["statusCode"], 502)
+        handler.ddb.update_item.assert_called_once()
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ import json
 import math
 import os
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -23,18 +24,47 @@ def _clients():
     global sns, ddb, ssm
     if sns is None:
         import boto3
+        from botocore.config import Config
 
-        sns, ddb, ssm = boto3.client("sns"), boto3.client("dynamodb"), boto3.client("ssm")
+        # Leave time for both delivery channels and a quota release within the Lambda deadline.
+        # Repeating a publish or counter update after a lost response can apply it twice.
+        config = Config(connect_timeout=1, read_timeout=2, retries={"total_max_attempts": 1})
+        sns, ddb, ssm = (
+            boto3.client("sns", config=config),
+            boto3.client("dynamodb", config=config),
+            boto3.client("ssm", config=config),
+        )
 
 
 SCRIPT = """
 const s = document.getElementById('status');
-const send = (body) => fetch(location.href, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
-  .then(r => r.json()).then(j => { s.textContent = j.ok ? 'Family notified. Thank you.' : (j.error || 'Failed. Please call emergency services.'); })
-  .catch(() => { s.textContent = 'Failed. Please call emergency services.'; });
-document.getElementById('ask').onclick = () => { document.getElementById('ask').hidden = true; document.getElementById('confirm').hidden = false; };
-document.getElementById('confirm').onclick = () => {
-  document.getElementById('confirm').disabled = true;
+const ask = document.getElementById('ask');
+const confirm = document.getElementById('confirm');
+const unknown = 'Could not confirm that the alert was submitted. Please call emergency services.';
+const send = async (body) => {
+  try {
+    const response = await fetch(location.href, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const result = await response.json().catch(() => null);
+    if (response.ok && result?.ok === true) {
+      s.textContent = 'Alert submitted. Thank you.';
+    } else if (response.status === 429 && !result?.error) {
+      s.textContent = 'The alert service is busy. Please call emergency services. You can also try again.';
+      confirm.disabled = false;
+    } else {
+      s.textContent = result?.error || unknown;
+      if (result?.retryable === true) confirm.disabled = false;
+    }
+  } catch {
+    s.textContent = unknown;
+  }
+};
+ask.onclick = () => {
+  ask.hidden = true;
+  confirm.hidden = false;
+  confirm.focus();
+};
+confirm.onclick = () => {
+  confirm.disabled = true;
   s.textContent = 'Getting location...';
   if (!navigator.geolocation) return send({denied: true});
   navigator.geolocation.getCurrentPosition(
@@ -99,9 +129,8 @@ def _parse(event):
     return {"lat": lat, "lon": lon, "accuracy": acc}
 
 
-def _allowed(now):
-    # ponytail: fixed hourly window, so up to 2x MAX_PER_HOUR across an hour boundary; sliding window if that matters
-    bucket = int(now // 3600)
+def _reserve_alert(bucket):
+    # True reserves a slot, False means the bucket is full, and None allows sending without a confirmed reservation.
     try:
         ddb.update_item(
             TableName=TABLE,
@@ -119,7 +148,20 @@ def _allowed(now):
         if getattr(e, "response", {}).get("Error", {}).get("Code") == "ConditionalCheckFailedException":
             return False
         print(f"rate limiter error, failing open: {type(e).__name__}")
-        return True
+        return None
+
+
+def _release_alert(bucket):
+    try:
+        ddb.update_item(
+            TableName=TABLE,
+            Key={"pk": {"S": str(bucket)}},
+            UpdateExpression="ADD c :minus_one",
+            ConditionExpression="c >= :one",
+            ExpressionAttributeValues={":minus_one": {"N": "-1"}, ":one": {"N": "1"}},
+        )
+    except Exception as e:
+        print(f"rate limiter release failed: {type(e).__name__}")
 
 
 def _message(sticker, loc, ip, now):
@@ -133,13 +175,19 @@ def _message(sticker, loc, ip, now):
     return "\n".join(lines)
 
 
+def _rejected(status):
+    # A timeout or server error can follow an accepted submission.
+    return 400 <= status < 500 and status != 408
+
+
 def _send_email(msg):
     try:
         sns.publish(TopicArn=TOPIC_ARN, Subject=f"SOS: {RIDER}"[:100], Message=msg)
         return True
     except Exception as e:
         print(f"sns failed: {type(e).__name__}")
-        return False
+        status = getattr(e, "response", {}).get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
+        return False if _rejected(status) else None
 
 
 def _send_whatsapp(msg):
@@ -151,12 +199,20 @@ def _send_whatsapp(msg):
             print("callmebot not configured, skipping")
             return False
         q = urllib.parse.urlencode({"phone": vals[names[0]], "text": msg, "apikey": vals[names[1]]})
-        with urllib.request.urlopen(f"https://api.callmebot.com/whatsapp.php?{q}", timeout=5) as r:
-            return 200 <= r.status < 300
+    except Exception as e:
+        print(f"callmebot setup failed: {type(e).__name__}")
+        return False
+
+    try:
+        with urllib.request.urlopen(f"https://api.callmebot.com/whatsapp.php?{q}", timeout=4) as r:
+            return True if 200 <= r.status < 300 else None
+    except urllib.error.HTTPError as e:
+        print(f"callmebot failed: {type(e).__name__}")
+        return False if _rejected(e.code) else None
     except Exception as e:
         # never log the exception text: it may contain the URL with the api key
         print(f"callmebot failed: {type(e).__name__}")
-        return False
+        return None
 
 
 def lambda_handler(event, context):
@@ -181,8 +237,10 @@ def lambda_handler(event, context):
 
     _clients()
     now = time.time()
-    if not _allowed(now):
-        return _resp(429, {"ok": False, "error": "Alert already sent recently. Please call emergency services."})
+    bucket = int(now // 3600)
+    reserved = _reserve_alert(bucket)
+    if reserved is False:
+        return _resp(429, {"ok": False, "error": "The hourly alert limit has been reached. Please call emergency services."})
 
     ip = event.get("requestContext", {}).get("http", {}).get("sourceIp", "unknown")
     msg = _message(sticker, loc, ip, now)
@@ -191,4 +249,8 @@ def lambda_handler(event, context):
     print(f"alert sticker={sticker} email={email_ok} whatsapp={whatsapp_ok}")
     if email_ok or whatsapp_ok:
         return _resp(200, {"ok": True})
-    return _resp(502, {"ok": False, "error": "Could not notify family. Please call emergency services."})
+    if email_ok is None or whatsapp_ok is None:
+        return _resp(502, {"ok": False, "error": "Could not confirm that the alert was submitted. Please call emergency services."})
+    if reserved:
+        _release_alert(bucket)
+    return _resp(502, {"ok": False, "retryable": True, "error": "Alert could not be submitted. Please call emergency services. You can also try again."})

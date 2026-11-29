@@ -39,3 +39,16 @@ variable "max_alerts_per_hour" {
   type    = number
   default = 3
 }
+
+variable "reserved_concurrent_executions" {
+  description = "Optional Lambda concurrency cap. Set 0 to pause all invocations. Positive values require available account concurrency."
+  type        = number
+  default     = null
+
+  validation {
+    condition = var.reserved_concurrent_executions == null ? true : (
+      var.reserved_concurrent_executions >= 0 && floor(var.reserved_concurrent_executions) == var.reserved_concurrent_executions
+    )
+    error_message = "Reserved concurrent executions must be a nonnegative integer or null."
+  }
+}

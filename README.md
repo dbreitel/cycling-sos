@@ -2,7 +2,7 @@
 
 A QR sticker for your bike or helmet. If you crash, a bystander scans it, taps **Notify family**, and your contact gets an email and a WhatsApp message with a map link to where you are.
 
-Runs on AWS always-free services: about $0 a month.
+Targets $0 a month within AWS Always Free allowances. Public Function URL traffic can incur charges on a paid account if AWS usage exceeds those allowances.
 
 > **This is not an emergency service.** It only works if someone finds you, scans the sticker and has mobile data. Use it alongside crash detection on your phone or bike computer, not instead of it.
 
@@ -14,9 +14,9 @@ QR sticker -> Lambda Function URL (GET: page) -> bystander taps twice -> browser
 ```
 
 - Each sticker has its own secret key in the URL. A wrong or missing key returns 404.
-- Max 3 alerts per hour (configurable), so a prank can't flood your contact.
+- By default both stickers share an hourly limit of three alert submissions. Confirmed failures release their slots. If DynamoDB is unavailable, the app still tries to send the alert.
 - If the bystander refuses location sharing, the alert still goes out, with their IP address instead.
-- The email and the WhatsApp message are independent. If either one is delivered, the bystander sees "Family notified".
+- The app attempts both delivery channels. If either provider accepts the submission, the bystander sees "Alert submitted". Confirm receipt during setup by checking the recipient's inbox and WhatsApp, if configured.
 
 ## Prerequisites
 
@@ -74,7 +74,14 @@ stickers = ["helmet", "bike"]
 - The Lambda stores only SHA-256 hashes of the sticker keys.
 - Responses send `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer` and a strict CSP.
 - The CallMeBot API key is never logged.
-- The AWS Budget alert emails `owner_email` if your **whole account** spends more than $0.01 in a month.
+
+## AWS costs
+
+Lambda counts public Function URL invocations, including requests with invalid sticker keys. The account-wide AWS Budget notifies `owner_email` after reported monthly spend exceeds $0.01. Billing updates can arrive after charges accrue.
+
+To cap concurrent invocations, set `reserved_concurrent_executions` in `terraform.tfvars`. For example, `1` allows one invocation at a time and up to ten requests per second. Lambda can return `429` to bystanders when the limit is reached. AWS requires enough regional quota to leave 100 concurrency slots unreserved, so leave the setting unset if your account has a lower quota. Sustained traffic can still exceed the monthly free request allowance.
+
+Setting `reserved_concurrent_executions = 0` and applying the change pauses all invocations, including real scans and alerts. Remove the setting or restore a positive limit to resume.
 
 ## Remote state (optional)
 

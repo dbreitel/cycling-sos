@@ -99,6 +99,8 @@ resource "aws_lambda_function" "sos" {
   filename         = data.archive_file.lambda.output_path
   source_code_hash = data.archive_file.lambda.output_base64sha256
 
+  reserved_concurrent_executions = var.reserved_concurrent_executions
+
   environment {
     variables = {
       RIDER_NAME          = var.rider_name
@@ -135,7 +137,7 @@ resource "aws_lambda_permission" "url_invoke" {
   invoked_via_function_url = true
 }
 
-# --- cost guard ---
+# --- cost notification ---
 
 resource "aws_budgets_budget" "guard" {
   name         = var.name

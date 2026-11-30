@@ -15,11 +15,21 @@ override.tf.json
 build/
 qr/
 
+# Cloudflare Worker dependencies, local state, credentials and saved plans
+/clouflare/node_modules/
+/clouflare/.wrangler/
+/clouflare/.dev.vars*
+!/clouflare/.dev.vars.example
+/clouflare/.env*
+!/clouflare/.env.production.example
+/clouflare/terraform/*.tfplan
+/clouflare/terraform/*.tfplan.*
+
 # Python
 __pycache__/
 *.pyc
 
 .DS_Store
 
-# Agent summary 
+# Agent summary
 CLAUDE.md

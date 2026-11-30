@@ -1,0 +1,19 @@
+name = "cycling-sos"
+main = "src/worker.js"
+compatibility_date = "2026-11-30"
+workers_dev = true
+preview_urls = false
+send_metrics = false
+
+[observability]
+enabled = false
+
+[vars]
+MAX_ALERTS_PER_HOUR = "3"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cycling-sos-quota"
+# Local placeholder. Replace with the ID from "npx wrangler d1 create".
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"

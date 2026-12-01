@@ -93,7 +93,7 @@ Use the HTTPS URL printed by Wrangler. Keep the Worker name and the account’s 
 
 ## 5. Verify delivery and print
 
-Generate one PNG per active sticker. The QR script reads raw keys directly from Terraform and passes the URL to `qrencode` through stdin.
+Generate one PNG per active sticker, plus `qr/print.html`, a print sheet of 5 cm stickers labeled "SCAN IN CASE OF ACCIDENT". Open it in a browser and print at 100% scale. The QR script reads raw keys directly from Terraform and passes the URL to `qrencode` through stdin.
 
 ```sh
 npm run qr -- https://cycling-sos.your-subdomain.workers.dev

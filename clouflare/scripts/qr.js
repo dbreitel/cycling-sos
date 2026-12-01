@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+const STYLE = "@page{margin:1cm}body{font-family:Arial,Helvetica,sans-serif;margin:0;display:flex;flex-wrap:wrap;gap:1cm}figure{margin:0}.sticker{width:5cm;padding:2mm;box-sizing:border-box;border:1px dashed #999;text-align:center;background:#fff}.sticker b{display:block;font-size:2.7mm;line-height:1.2;white-space:nowrap;color:#c62828}.sticker img{display:block;width:4.4cm;margin:1mm auto 0}figcaption{font-size:3mm;color:#666;text-align:center;margin-top:1mm}";
 
 try {
   const base = new URL(process.argv[2]);
@@ -27,6 +28,14 @@ try {
     });
     console.log(`qr/${name}.png`);
   }
+
+  // Names are validated above, so they are safe to put in HTML.
+  const figures = Object.keys(keys).map(name =>
+    `<figure><div class="sticker"><b>SCAN IN CASE OF ACCIDENT</b><img src="${name}.png" alt=""></div><figcaption>${name} (cut along the dashed line)</figcaption></figure>`).join("");
+  writeFileSync(`${directory}print.html`,
+    `<!doctype html><html><head><meta charset="utf-8"><title>Cycling SOS stickers</title><style>${STYLE}</style></head><body>${figures}</body></html>`,
+    { mode: 0o600 });
+  console.log("qr/print.html");
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

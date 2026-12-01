@@ -56,7 +56,7 @@ Use one option. Each one prints different sticker URLs.
 
 4. **Print the stickers**
    ```sh
-   make qr     # writes qr/<sticker>.png
+   make qr     # writes qr/<sticker>.png and qr/print.html (5 cm labeled stickers; open in a browser and print at 100% scale)
    ```
 
 5. **Test end to end.** Warn your contact first, then scan each sticker and send an alert. Also test once with location denied.

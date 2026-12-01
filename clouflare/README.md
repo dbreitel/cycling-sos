@@ -18,7 +18,7 @@ Keep the printed URL private where possible. Possession of the QR link authorize
 Run the commands from the Cloudflare project directory.
 
 ```sh
-cd /Users/diego/projects/cycling-sos/clouflare
+cd clouflare
 npm ci
 npm test
 npm run check
@@ -74,7 +74,7 @@ npx wrangler d1 migrations apply DB --remote
 
 ## 4. Upload secrets and deploy
 
-Create the production secrets file from the example. Run the copy once and use an editor to set `RIDER_NAME`, `SNS_TOPIC_ARN`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. For optional WhatsApp delivery, set both `CALLMEBOT_PHONE` and `CALLMEBOT_API_KEY` after the recipient completes CallMeBot activation. The production file is ignored. Keep it owner-readable and keep the personal Terraform profile separate from the publisher key.
+Create the production secrets file from the example. Run the copy once and use an editor to set `RIDER_NAME`, `SNS_TOPIC_ARN`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Use plain ASCII letters for `RIDER_NAME` (no accents or non-Latin script). SNS rejects a non-ASCII email subject, so every email alert would fail. For optional WhatsApp delivery, set both `CALLMEBOT_PHONE` and `CALLMEBOT_API_KEY` after the recipient completes CallMeBot activation. The production file is ignored. Keep it owner-readable and keep the personal Terraform profile separate from the publisher key.
 
 ```sh
 (umask 077 && cp .env.production.example .env.production && chmod 600 .env.production)

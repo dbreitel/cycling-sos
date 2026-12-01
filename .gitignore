@@ -21,6 +21,7 @@ qr/
 /clouflare/.dev.vars*
 !/clouflare/.dev.vars.example
 /clouflare/.env*
+/clouflare/.env.production
 !/clouflare/.env.production.example
 /clouflare/terraform/*.tfplan
 /clouflare/terraform/*.tfplan.*

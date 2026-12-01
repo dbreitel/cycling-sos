@@ -18,6 +18,13 @@ QR sticker -> Lambda Function URL (GET: page) -> bystander taps twice -> browser
 - If the bystander refuses location sharing, the alert still goes out, with their IP address instead.
 - The app attempts both delivery channels. If either provider accepts the submission, the bystander sees "Alert submitted". Confirm receipt during setup by checking the recipient's inbox and WhatsApp, if configured.
 
+## Deployment options
+
+- **AWS (this directory).** Lambda Function URL, DynamoDB and SNS. The setup steps below cover this option.
+- **Cloudflare (`clouflare/`).** For deployment on Cloudflare. A Worker on a `workers.dev` address serves the page, D1 holds the hourly quota, and email still goes through Amazon SNS. It has its own Terraform state, sticker keys and tests. See [`clouflare/README.md`](clouflare/README.md).
+
+Use one option. Each one prints different sticker URLs.
+
 ## Prerequisites
 
 - An AWS account and the AWS CLI configured
@@ -29,6 +36,7 @@ QR sticker -> Lambda Function URL (GET: page) -> bystander taps twice -> browser
    ```sh
    cp terraform.tfvars.example terraform.tfvars   # edit: your name, contact email, your email
    ```
+   Use plain ASCII letters for `rider_name` (no accents or non-Latin script). SNS rejects a non-ASCII email subject, so every email alert would fail.
 
 2. **Deploy**
    ```sh

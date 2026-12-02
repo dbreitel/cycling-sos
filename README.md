@@ -15,7 +15,7 @@ QR sticker -> Lambda Function URL (GET: page) -> bystander taps twice -> browser
 
 - Each sticker has its own secret key in the URL. A wrong or missing key returns 404.
 - By default both stickers share an hourly limit of three alert submissions. Confirmed failures release their slots. If DynamoDB is unavailable, the app still tries to send the alert.
-- If the bystander refuses location sharing, the alert still goes out, with their IP address instead.
+- The page asks for the bystander's location. If location is blocked or unavailable, it explains how to allow it and offers **Try again**. A small **Send without location** link (two taps) is still there, so a real alert is never blocked. That alert arrives with the subject `SOS (no location): <name>`, is marked UNVERIFIED and includes the bystander's IP address.
 - The app attempts both delivery channels. If either provider accepts the submission, the bystander sees "Alert submitted". Confirm receipt during setup by checking the recipient's inbox and WhatsApp, if configured.
 
 ## Deployment options
@@ -59,7 +59,7 @@ Use one option. Each one prints different sticker URLs.
    make qr     # writes qr/<sticker>.png and qr/print.html (5 cm labeled stickers; open in a browser and print at 100% scale)
    ```
 
-5. **Test end to end.** Warn your contact first, then scan each sticker and send an alert. Also test once with location denied.
+5. **Test end to end.** Warn your contact first, then scan each sticker and send an alert. Check that the email has the map link. Then scan again and block location for the page: it should offer **Try again** and a small **Send without location** link that needs two taps. Send it and check that the email subject is `SOS (no location): <name>` and the body is marked UNVERIFIED.
 
 ## Managing stickers
 

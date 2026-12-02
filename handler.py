@@ -40,8 +40,12 @@ SCRIPT = """
 const s = document.getElementById('status');
 const ask = document.getElementById('ask');
 const confirm = document.getElementById('confirm');
+const nolocation = document.getElementById('nolocation');
 const unknown = 'Could not confirm that the alert was submitted. Please call emergency services.';
 const send = async (body) => {
+  confirm.disabled = true;
+  nolocation.hidden = true;
+  const retry = () => { confirm.disabled = false; nolocation.hidden = !body.denied; };
   try {
     const response = await fetch(location.href, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
     const result = await response.json().catch(() => null);
@@ -49,14 +53,20 @@ const send = async (body) => {
       s.textContent = 'Alert submitted. Thank you.';
     } else if (response.status === 429 && !result?.error) {
       s.textContent = 'The alert service is busy. Please call emergency services. You can also try again.';
-      confirm.disabled = false;
+      retry();
     } else {
       s.textContent = result?.error || unknown;
-      if (result?.retryable === true) confirm.disabled = false;
+      if (result?.retryable === true) retry();
     }
   } catch {
     s.textContent = unknown;
   }
+};
+const noLocation = (text, canRetry) => {
+  s.textContent = text + ' The alert is more useful with your location. If that is not possible, you can send it without location.';
+  confirm.textContent = 'Try again';
+  confirm.disabled = !canRetry;
+  nolocation.hidden = false;
 };
 ask.onclick = () => {
   ask.hidden = true;
@@ -65,12 +75,24 @@ ask.onclick = () => {
 };
 confirm.onclick = () => {
   confirm.disabled = true;
+  nolocation.hidden = true;
   s.textContent = 'Getting location...';
-  if (!navigator.geolocation) return send({denied: true});
+  if (!navigator.geolocation) return noLocation('This browser cannot share location.', false);
   navigator.geolocation.getCurrentPosition(
     p => { s.textContent = 'Sending...'; send({lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy}); },
-    () => { s.textContent = 'Sending without location...'; send({denied: true}); },
+    e => noLocation(e.code === 1
+      ? 'Location is blocked. Allow location for this site in your browser settings, then tap Try again.'
+      : 'Could not get your location. Tap Try again.', true),
     {enableHighAccuracy: true, timeout: 15000, maximumAge: 60000});
+};
+nolocation.onclick = () => {
+  if (!nolocation.dataset.armed) {
+    nolocation.dataset.armed = '1';
+    nolocation.textContent = 'Tap again to send without location';
+    return;
+  }
+  s.textContent = 'Sending without location...';
+  send({denied: true});
 };
 """
 SCRIPT_HASH = base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()
@@ -83,12 +105,14 @@ PAGE = """<!doctype html>
 body {{ font-family: system-ui, sans-serif; max-width: 30rem; margin: 2rem auto; padding: 0 1rem; text-align: center; }}
 button {{ font-size: 1.4rem; padding: 1rem; width: 100%; border: 0; border-radius: .5rem; color: #fff; background: #c62828; }}
 #confirm {{ background: #8e0000; }}
+.link {{ background: none; color: #555; text-decoration: underline; font-size: 1rem; padding: .75rem; }}
 </style></head><body>
 <h1>This bike belongs to {rider}</h1>
 <p><strong>Only press if the rider is hurt or unresponsive.</strong></p>
 <p>This sends your location to the rider's family. If the rider is seriously hurt, call emergency services first.</p>
 <button id="ask">Notify family</button>
 <button id="confirm" hidden>Yes, the rider needs help. Send alert</button>
+<button id="nolocation" class="link" hidden>Send without location</button>
 <p id="status" role="status"></p>
 <script>{script}</script>
 </body></html>"""
@@ -167,7 +191,8 @@ def _release_alert(bucket):
 def _message(sticker, loc, ip, now):
     lines = [f"Someone pressed the SOS button on {RIDER}'s {sticker} sticker."]
     if loc.get("denied"):
-        lines.append(f"Location: not shared by the person who scanned. Their IP: {ip}")
+        lines.append("UNVERIFIED: the person who scanned did not share a location.")
+        lines.append(f"Their IP: {ip}")
     else:
         lines.append(f"Location: https://maps.google.com/?q={loc['lat']:.6f},{loc['lon']:.6f} (accuracy {loc['accuracy']:.0f} m)")
     lines.append(f"Time: {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(now))}")
@@ -180,9 +205,9 @@ def _rejected(status):
     return 400 <= status < 500 and status != 408
 
 
-def _send_email(msg):
+def _send_email(subject, msg):
     try:
-        sns.publish(TopicArn=TOPIC_ARN, Subject=f"SOS: {RIDER}"[:100], Message=msg)
+        sns.publish(TopicArn=TOPIC_ARN, Subject=subject[:100], Message=msg)
         return True
     except Exception as e:
         print(f"sns failed: {type(e).__name__}")
@@ -244,7 +269,8 @@ def lambda_handler(event, context):
 
     ip = event.get("requestContext", {}).get("http", {}).get("sourceIp", "unknown")
     msg = _message(sticker, loc, ip, now)
-    email_ok = _send_email(msg)
+    subject = f"SOS (no location): {RIDER}" if loc.get("denied") else f"SOS: {RIDER}"
+    email_ok = _send_email(subject, msg)
     whatsapp_ok = _send_whatsapp(msg)
     print(f"alert sticker={sticker} email={email_ok} whatsapp={whatsapp_ok}")
     if email_ok or whatsapp_ok:

@@ -79,12 +79,14 @@ class HandlerTest(unittest.TestCase):
         msg = handler.sns.publish.call_args.kwargs["Message"]
         self.assertIn("helmet sticker", msg)
         self.assertIn("maps.google.com/?q=32.080000,34.780000", msg)
+        self.assertEqual(handler.sns.publish.call_args.kwargs["Subject"], "SOS: <Diego>")
 
-    def test_alert_location_denied_includes_ip(self):
+    def test_alert_location_denied_is_flagged_unverified(self):
         handler.lambda_handler(event(body={"denied": True}), None)
-        msg = handler.sns.publish.call_args.kwargs["Message"]
-        self.assertIn("not shared", msg)
-        self.assertIn("1.2.3.4", msg)
+        kwargs = handler.sns.publish.call_args.kwargs
+        self.assertEqual(kwargs["Subject"], "SOS (no location): <Diego>")
+        self.assertIn("UNVERIFIED", kwargs["Message"])
+        self.assertIn("1.2.3.4", kwargs["Message"])
 
     def test_rate_limit(self):
         codes = [handler.lambda_handler(event(body=LOC), None)["statusCode"] for _ in range(3)]

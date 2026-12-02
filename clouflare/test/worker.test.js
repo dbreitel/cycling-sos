@@ -61,15 +61,70 @@ test("valid GET serves escaped HTML with a CSP hash matching the script", async 
   const hash = createHash("sha256").update(script).digest("base64");
   assert.ok(response.headers.get("content-security-policy").includes(`'sha256-${hash}'`));
 
-  const elements = { status: {}, ask: {}, confirm: { focus() { this.focused = true; } } };
+});
+
+function runPage(script, geolocation) {
+  const elements = { status: {}, ask: {}, confirm: { focus() { this.focused = true; } }, nolocation: { hidden: true, dataset: {} } };
+  const sent = [];
   runInNewContext(script, {
-    document: { getElementById: id => elements[id] }, location: { href: url }, navigator: {},
-    fetch: async () => Response.json({ ok: true }),
+    document: { getElementById: id => elements[id] }, location: { href: url }, navigator: { geolocation },
+    fetch: async (_, init) => { sent.push(JSON.parse(init.body)); return Response.json({ ok: true }); },
+  });
+  return { elements, sent };
+}
+
+async function pageScript(t) {
+  const html = await (await setup(t).get()).text();
+  return html.match(/<script>([^]*?)<\/script>/)[1];
+}
+
+test("page sends the location when the browser shares it", async t => {
+  const { elements, sent } = runPage(await pageScript(t), {
+    getCurrentPosition: ok => ok({ coords: { latitude: 32.08, longitude: 34.78, accuracy: 12 } }),
   });
   elements.ask.onclick();
   assert.equal(elements.confirm.focused, true);
-  await elements.confirm.onclick();
+  elements.confirm.onclick();
+  await new Promise(resolve => setTimeout(resolve));
+  assert.deepEqual(sent, [{ lat: 32.08, lon: 34.78, accuracy: 12 }]);
   assert.equal(elements.status.textContent, "Alert submitted. Thank you.");
+  assert.equal(elements.nolocation.hidden, true);
+});
+
+test("blocked location offers retry and a two-tap send without location", async t => {
+  const { elements, sent } = runPage(await pageScript(t), { getCurrentPosition: (_, fail) => fail({ code: 1 }) });
+  elements.ask.onclick();
+  elements.confirm.onclick();
+  assert.match(elements.status.textContent, /Location is blocked/);
+  assert.equal(elements.confirm.textContent, "Try again");
+  assert.equal(elements.confirm.disabled, false);
+  assert.equal(elements.nolocation.hidden, false);
+  elements.nolocation.onclick();
+  assert.deepEqual(sent, []);
+  assert.match(elements.nolocation.textContent, /Tap again/);
+  elements.nolocation.onclick();
+  await new Promise(resolve => setTimeout(resolve));
+  assert.deepEqual(sent, [{ denied: true }]);
+  assert.equal(elements.status.textContent, "Alert submitted. Thank you.");
+});
+
+test("browser without geolocation can only send without location", async t => {
+  const { elements } = runPage(await pageScript(t), undefined);
+  elements.ask.onclick();
+  elements.confirm.onclick();
+  assert.match(elements.status.textContent, /cannot share location/);
+  assert.equal(elements.confirm.disabled, true);
+  assert.equal(elements.nolocation.hidden, false);
+});
+
+test("alert without location is flagged as unverified", async t => {
+  const { post } = setup(t);
+  const publish = t.mock.method(globalThis, "fetch", async () => new Response("accepted"));
+  assert.equal((await post()).status, 200);
+  const params = new URLSearchParams(await publish.mock.calls[0].arguments[0].text());
+  assert.equal(params.get("Subject"), 'SOS (no location): Test <Rider> "A"');
+  assert.match(params.get("Message"), /UNVERIFIED/);
+  assert.match(params.get("Message"), /192\.0\.2\.1/);
 });
 
 test("missing or unknown keys and routes return 404", async t => {
@@ -151,7 +206,7 @@ test("SNS publish uses the expected query API payload and SigV4 signature", asyn
   const request = await snsRequest({
     topicArn, region: "us-east-1", accessKeyId: "AKIDEXAMPLE",
     secretAccessKey: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
-  }, "Test <Rider>", "Crash + map\n32.08,34.78", new Date("2026-11-30T12:34:56.000Z"));
+  }, "SOS: Test <Rider>", "Crash + map\n32.08,34.78", new Date("2026-11-30T12:34:56.000Z"));
   const params = new URLSearchParams(await request.text());
   assert.equal(request.method, "POST");
   assert.equal(params.get("TopicArn"), topicArn);

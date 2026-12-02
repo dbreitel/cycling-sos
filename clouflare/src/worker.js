@@ -84,12 +84,12 @@ async function releaseAlert(db, bucket) {
 }
 
 function alertMessage(rider, sticker, location, ip, now) {
-  const locationLine = location.denied
-    ? `Location unavailable. Bystander IP: ${ip}`
-    : `Location: https://maps.google.com/?q=${location.lat.toFixed(6)},${location.lon.toFixed(6)} (accuracy ${location.accuracy.toFixed(0)} m)`;
+  const locationLines = location.denied
+    ? ["UNVERIFIED: the person who scanned did not share a location.", `Their IP: ${ip}`]
+    : [`Location: https://maps.google.com/?q=${location.lat.toFixed(6)},${location.lon.toFixed(6)} (accuracy ${location.accuracy.toFixed(0)} m)`];
   return [
     `Someone pressed the SOS button on ${rider}'s ${sticker} sticker.`,
-    locationLine,
+    ...locationLines,
     `Time: ${now.toISOString()}`,
     `Try calling ${rider} first.`,
   ].join("\n");
@@ -126,7 +126,7 @@ export default {
     }
 
     const message = alertMessage(rider, sticker, location, request.headers.get("CF-Connecting-IP") || "unknown", now);
-    const [email, whatsapp] = await Promise.all([sendEmail(env, rider, message, now), sendWhatsApp(env, message)]);
+    const [email, whatsapp] = await Promise.all([sendEmail(env, `SOS${location.denied ? " (no location)" : ""}: ${rider}`, message, now), sendWhatsApp(env, message)]);
     console.log("Alert submission", { email, whatsapp });
     if (email || whatsapp) return json({ ok: true }, 200);
     if (email === null || whatsapp === null) {

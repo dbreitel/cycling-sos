@@ -6,14 +6,14 @@ function deliveryResult(response) {
   return response.status >= 400 && response.status < 500 && response.status !== 408 ? false : null;
 }
 
-export async function snsRequest({ topicArn, accessKeyId, secretAccessKey, region }, rider, message, now) {
+export async function snsRequest({ topicArn, accessKeyId, secretAccessKey, region }, subject, message, now) {
   const host = `sns.${region}.amazonaws.com`;
   const timestamp = now.toISOString().replace(/[-:]|\.\d{3}/g, "");
   const day = timestamp.slice(0, 8);
   const scope = `${day}/${region}/sns/aws4_request`;
   const contentType = "application/x-www-form-urlencoded";
-  const subject = Array.from(`SOS: ${rider.replace(/[\x00-\x1f\x7f]/g, " ")}`).slice(0, 99).join("");
-  const body = new URLSearchParams({ Action: "Publish", Version: "2010-03-31", TopicArn: topicArn, Subject: subject, Message: message }).toString();
+  const cleanSubject = Array.from(subject.replace(/[\x00-\x1f\x7f]/g, " ")).slice(0, 99).join("");
+  const body = new URLSearchParams({ Action: "Publish", Version: "2010-03-31", TopicArn: topicArn, Subject: cleanSubject, Message: message }).toString();
   const signedHeaders = "content-type;host;x-amz-date";
   const canonicalHeaders = `content-type:${contentType}\nhost:${host}\nx-amz-date:${timestamp}\n`;
   const canonicalRequest = ["POST", "/", "", canonicalHeaders, signedHeaders, hex(await sha256(body))].join("\n");
@@ -33,7 +33,7 @@ export async function snsRequest({ topicArn, accessKeyId, secretAccessKey, regio
   });
 }
 
-export async function sendEmail(env, rider, message, now) {
+export async function sendEmail(env, subject, message, now) {
   const topicArn = env.SNS_TOPIC_ARN;
   const region = /^arn:aws:sns:([a-z]{2}(?:-[a-z0-9]+)+-\d+):\d{12}:[\w-]+$/.exec(topicArn)?.[1];
   if (!region || !env.AWS_ACCESS_KEY_ID || !env.AWS_SECRET_ACCESS_KEY) return false;
@@ -42,7 +42,7 @@ export async function sendEmail(env, rider, message, now) {
   try {
     request = await snsRequest({
       topicArn, region, accessKeyId: env.AWS_ACCESS_KEY_ID, secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
-    }, rider, message, now);
+    }, subject, message, now);
   } catch {
     return false;
   }

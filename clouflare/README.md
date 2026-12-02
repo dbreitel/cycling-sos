@@ -1,6 +1,6 @@
 # Cycling SOS on Cloudflare
 
-A bystander scans a QR sticker, taps twice to confirm, and can share browser location. A Worker serves the page and submits the alert to Amazon SNS for email. CallMeBot is an optional WhatsApp fallback. D1 stores the shared hourly quota. The browser reports provider acceptance as “Alert submitted.”
+A bystander scans a QR sticker, taps twice to confirm, and is asked to share browser location. If location is blocked, the page offers a retry and a two-tap "Send without location" link; that alert is marked UNVERIFIED. A Worker serves the page and submits the alert to Amazon SNS for email. CallMeBot is an optional WhatsApp fallback. D1 stores the shared hourly quota. The browser reports provider acceptance as “Alert submitted.”
 
 The public HTTPS address is `https://cycling-sos.<your-subdomain>.workers.dev`. You can use it without registering a domain. SNS sends to a confirmed email subscription. The Cloudflare version has its own AWS Terraform state and sticker keys.
 
@@ -101,7 +101,7 @@ npm run qr -- https://cycling-sos.your-subdomain.workers.dev
 
 1. Open the Worker URL without a sticker key and check for a 404.
 2. Warn your contact, scan a generated QR with your phone, and submit one test alert. Check the recipient’s inbox and, if configured, WhatsApp. Confirm the coordinates and map link match the test location.
-3. Scan again and deny location. Verify the alert arrives with the location-unavailable message. The page discloses that the alert includes the scanner’s IP in this case.
+3. Scan again and deny location. The page should offer **Try again** and a small **Send without location** link that needs two taps. Send it and verify the alert arrives with the subject `SOS (no location): <name>` and the UNVERIFIED line. The page discloses that the alert includes the scanner’s IP in this case.
 4. Print the PNGs after both tests. If you hit the hourly quota during setup, the next bucket begins at the top of the UTC hour. Treat retained copies of replaced or revoked PNGs as obsolete.
 
 ## Maintenance

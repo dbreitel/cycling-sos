@@ -51,6 +51,7 @@ class HandlerTest(unittest.TestCase):
     def setUp(self):
         handler.sns, handler.ddb, handler.ssm = mock.Mock(), FakeDdb(), mock.Mock()
         handler.ssm.get_parameters.return_value = {"Parameters": []}  # whatsapp not configured
+        handler._fallback.clear()
 
     def test_bad_or_missing_key_is_404(self):
         self.assertEqual(handler.lambda_handler(event("GET", key="nope"), None)["statusCode"], 404)
@@ -97,6 +98,17 @@ class HandlerTest(unittest.TestCase):
         handler.ddb = mock.Mock()
         handler.ddb.update_item.side_effect = RuntimeError("dynamo down")
         self.assertEqual(handler.lambda_handler(event(body=LOC), None)["statusCode"], 200)
+
+    def test_throttled_rate_limiter_is_still_capped(self):
+        # Rejected conditional writes consume WCU, so a flood can force throttling.
+        class Throttled(Exception):
+            response = {"Error": {"Code": "ProvisionedThroughputExceededException"}}
+
+        handler.ddb = mock.Mock()
+        handler.ddb.update_item.side_effect = Throttled()
+        codes = [handler.lambda_handler(event(body=LOC), None)["statusCode"] for _ in range(5)]
+        self.assertEqual(codes, [200, 200, 429, 429, 429])
+        self.assertEqual(handler.sns.publish.call_count, 2)
 
     def test_whatsapp_failure_does_not_block_email(self):
         handler.ssm.get_parameters.side_effect = RuntimeError("ssm down")

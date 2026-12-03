@@ -18,6 +18,7 @@ MAX_PER_HOUR = int(os.environ.get("MAX_ALERTS_PER_HOUR", "3"))
 MAX_BODY = 1024
 
 sns = ddb = ssm = None
+_fallback = {}  # bucket -> alerts sent while DynamoDB was failing, per warm container
 
 
 def _clients():
@@ -171,7 +172,14 @@ def _reserve_alert(bucket):
     except Exception as e:
         if getattr(e, "response", {}).get("Error", {}).get("Code") == "ConditionalCheckFailedException":
             return False
-        print(f"rate limiter error, failing open: {type(e).__name__}")
+        # Fail open, but cap it: throttling is attacker-inducible since rejected conditional writes consume WCU.
+        # ponytail: per-container count, so the ceiling is MAX x warm containers per hour.
+        print(f"rate limiter error, using local fallback: {type(e).__name__}")
+        n = _fallback.get(bucket, 0)
+        if n >= MAX_PER_HOUR:
+            return False
+        _fallback.clear()
+        _fallback[bucket] = n + 1
         return None
 
 
